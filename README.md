@@ -51,6 +51,9 @@ python scripts/search.py --list
 
 只依赖 Python 3（标准库），无需安装任何第三方包。
 
+> 以上**全部离线、不需要任何凭据**。需要连真实环境（实际调接口 / 直读数据库）时，
+> 先看下面的「凭据准备」一节。
+
 ---
 
 ## 检索脚本用法
@@ -81,6 +84,58 @@ python scripts/search.py <关键词...> [选项]
   答案在文末也看得到。
 - 全库检索约 2–4 秒（11,294 个文件 / 31,547 张表，瓶颈是打开上万个小文件；用
   `--scope db --category <模块>` 限定范围会快很多，实测 0.5 秒）。
+
+---
+
+## 凭据准备（连真实环境时才需要）
+
+**查表结构、写 SQL、查 OpenAPI 手册全部离线，不需要任何凭据。**
+只有「实际发 HTTP 调接口」或「直连 ERP 数据库」时才需要下面这些。
+真到那一步，**先向使用者索取**，别凭猜硬跑 —— 尤其 `client_secret`，猜错 5 次会锁 180 秒。
+
+### 需要哪几样（按用途）
+
+| 用途 | 需要提供 | 环境变量 | CLI 参数 |
+| :--- | :--- | :--- | :--- |
+| 列账套 / 探接口路径（不登录） | 只要环境地址 | `KD_BASE_URL` | `--base-url` |
+| **调 OpenAPI（推荐）** | 环境地址 + 账套 + 系统编码 + 认证密钥 + 代理用户 | `KD_BASE_URL` `KD_ACCOUNT_ID` `KD_CLIENT_ID` `KD_CLIENT_SECRET` `KD_USERNAME` | `--base-url` `--account-id` `--client-id` `--client-secret` `--username` |
+| 网页会话方式（应急） | 环境地址 + 用户名 + 密码 + 账套 | 以上 + `KD_PASSWORD` | 以上 + `--password`，并加 `--auth web` |
+| 已有令牌，只想体检 | 环境地址 + 令牌 | — | `--session-token <token>`（`kd_doctor.py --token <token>`） |
+| **直读 API 配置表**（`services` / `body` / `search`） | 数据库主机 / 端口 / 库名 / 用户名 / 密码 | `KD_DB_HOST` `KD_DB_PORT` `KD_DB_NAME` `KD_DB_USER` `KD_DB_PASSWORD` | `--db-host` `--db-port` `--db-name` `--db-user` `--db-password` |
+
+### 每样东西去哪拿
+
+| 项 | 含义 | 获取方式 |
+| :--- | :--- | :--- |
+| 环境地址 | 形如 `http://host:port` | 使用者提供 |
+| 账套 `accountId` | = 数据中心 = `accountId` | 匿名接口直接列：`python examples/kd_probe.py accounts` |
+| 系统编码 `client_id` | 第三方应用的「系统编码」 | 网页登录 →【开放服务云】→【OpenAPI】→【安全策略】→【第三方应用】→ 新增 |
+| 认证密钥 `client_secret` | 同界面的「AccessToken 认证密钥」 | 同上（**这一步只能在 UI 做**，没有对应的开放接口） |
+| 代理用户 `username` | 默认 `admin`；应用开了「启用代理用户控制」时，该用户须在其「代理用户」列表里 | 同上界面配置 |
+| 数据库连接 | 苍穹后台库（ERPDB）的**只读**账号 | 运维提供 |
+
+> ⚠️ **OpenAPI 凭据 ≠ 数据库连接** —— 两者用途不同、来源不同，别搞混。
+> 直读 API 配置表还需要本机有 `psql`（PostgreSQL 客户端）；找不到时用 `--print-sql` 只打印 SQL，
+> 拿到自己的数据库工具里跑。
+
+### 两条必须先告知使用者的硬规则
+
+1. **`client_secret` 连续验证失败 5 次会锁定 180 秒** —— 只试 1 次，不要循环重试、
+   不要靠猜（长随机串猜不出来，只会把应用锁住）。
+2. **第三方应用按账套（`accountId`）隔离** —— 同一个 `client_id` 换个账套会报「不存在或未启用」。
+
+### 凭据怎么放（别写进命令行历史）
+
+```bash
+# 方式一：环境变量
+export KD_BASE_URL=http://host:port KD_ACCOUNT_ID=... KD_CLIENT_ID=... KD_CLIENT_SECRET=... KD_USERNAME=admin
+
+# 方式二：本地配置文件（kd.json 已在 .gitignore 中，不会被提交）
+python examples/salorder_query.py --save-config kd.json
+```
+
+> 缺凭据时 CLI 的报错里就带着「需要向使用者索取什么」的清单，可直接转述给用户。
+> 更细的分步说明见 [`SKILL.md` 第零节「开工前先收凭据」](./SKILL.md)。
 
 ---
 
